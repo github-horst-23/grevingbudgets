@@ -196,7 +196,7 @@ function render() {
     `<option value="${safe(item.id)}" ${item.id===childId?'selected':''}>${safe(item.name)}</option>`).join('')}</select></label>` : '';
   const cards = active.budgets.map(item => `<button class="budget-card" data-budget="${safe(item.id)}" aria-pressed="${item.id===budgetId}">
     <span>${safe(item.name)}</span><strong>${euros(balance(item))}</strong><small>Verfügbar</small></button>`).join('');
-  $('dashboard').innerHTML = `<section class="overview"><div class="row"><div><p class="eyebrow">${safe(active.name)}${parent?'':' · Lesezugriff'}</p><h1>Budgets</h1></div>${selector}</div>
+  $('dashboard').innerHTML = `<section class="overview"><div class="row overview-heading"><div><p class="eyebrow">${safe(active.name)}${parent?'':' · Lesezugriff'}</p><h1>Budgets</h1></div>${selector}</div>
     <div class="cards">${cards}</div>${parent?'<button data-action="new-budget">+ Budget</button>':''}</section>`
     + (selected ? ledger(selected,parent) : '<div class="panel"><p>Es gibt noch keine Budgets.</p></div>');
 }
@@ -204,13 +204,13 @@ function render() {
 function ledger(item, parent) {
   const entries = [...item.entries].sort((a,b) => b.day.localeCompare(a.day));
   const next = item.nextMonthly == null || item.nextMonthly === item.monthly ? '' : ' · ab nächsten Monat ' + euros(item.nextMonthly);
-  return `<section class="panel ledger"><div class="row"><div><h2>${safe(item.name)}</h2>
+  return `<section class="panel ledger"><div class="row ledger-heading"><div><h2>${safe(item.name)}</h2>
     <p class="muted">Monatlich ${euros(item.monthly)}${next}</p></div>
     ${parent?'<div class="actions"><button data-action="edit-budget" aria-label="Budget bearbeiten">Bearbeiten</button><button data-action="new-entry" class="primary">+ Buchung</button></div>':''}</div>
     <h3>Buchungen</h3>${entries.length ? `<ul class="entries">${entries.map(entry => `<li>
       <div><strong>${entry.monthly?'Monatlicher Zufluss':entry.cents>0?'Einnahme':'Ausgabe'}</strong>
       <span class="muted">${dateLabel(entry.day)}</span>${entry.note && !entry.monthly?`<p>${safe(entry.note)}</p>`:''}</div>
-      <strong class="${entry.cents>0?'income':''}">${entry.cents>0?'+':''}${euros(entry.cents)}</strong>
+      <strong class="entry-amount ${entry.cents>0?'income':''}">${entry.cents>0?'+':''}${euros(entry.cents)}</strong>
       ${parent&&!entry.monthly?`<button data-entry="${safe(entry.id)}" class="quiet" aria-label="Buchung bearbeiten">⋯</button>`:''}
     </li>`).join('')}</ul>` : '<p class="muted">Noch keine Buchungen.</p>'}</section>`;
 }

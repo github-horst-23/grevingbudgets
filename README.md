@@ -104,3 +104,7 @@ Die App-Oberfläche ist offline verfügbar. Anmeldung, echte Budgetdaten und Än
 Bei Änderungen an der Web-App die Cache-Version in `sw.js` erhöhen und die aktualisierten Dateien veröffentlichen. Die App bietet eine neue Version über den Update-Hinweis an.
 
 GrevingBudgets hat die Manifest-ID `/?app=grevingbudgets`, eigene Speicher- und Sitzungsschlüssel unter `grevingbudgets.*` und einen eigenen Service-Worker-Cache. Die Browser-Identität ist an die jeweilige Origin gebunden. Nach einer Änderung der App-ID eine zuvor installierte Vorabversion entfernen und neu installieren.
+
+## Smartphone-Darstellung
+
+Die mobile Ansicht wurde bei 384 × 832 CSS-Pixeln für das Galaxy S24 FE geprüft. Bei Standardschrift stehen zwei Budgetkarten nebeneinander; mit größerer Schrift wechseln sie auf schmalen Geräten untereinander. Buchungsaktionen und Eingabefelder haben große Touchflächen. Buchungen zeigen ihre Beträge in einer eigenen Zeile. Dialoge passen sich der verfügbaren Bildschirmhöhe an und lassen sich bei eingeblendeter Tastatur scrollen. Die reale Tastatur und Browserleisten können je nach Gerät und Einstellungen abweichen.
