@@ -29,17 +29,54 @@ let settings = false;
 let edit = null;
 let busy = false;
 let worker;
+let installPrompt;
+window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; });
+window.addEventListener('appinstalled', () => { installPrompt = null; $('install').hidden = true; });
 let updating = false;
 
+const savedAppearance = read(appearanceKey) ?? {};
+let preferences = {
+  scheme: schemeLabels.some(label => label.toLowerCase() === savedAppearance.scheme) ? savedAppearance.scheme : 'energy',
+  theme: savedAppearance.theme === 'dark' ? 'dark' : 'light',
+  font: savedAppearance.font === 'large' ? 'large' : 'standard',
+  density: savedAppearance.density === 'compact' ? 'compact' : 'comfortable',
+  startPage: savedAppearance.startPage === 'settings' ? 'settings' : 'budgets'
+};
+settings = preferences.startPage === 'settings';
 function appearance() {
-  const saved = read(appearanceKey) ?? {};
-  const name = schemeLabels.find(label => label.toLowerCase() === saved.scheme) ?? 'Energy';
-  $('scheme').value = name.toLowerCase();
-  $('theme').value = saved.theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.dataset.scheme = $('scheme').value;
-  document.documentElement.dataset.theme = $('theme').value;
+  for (const key of ['scheme','theme','font','density']) document.documentElement.dataset[key] = preferences[key];
+  for (const key of ['scheme','font','density']) $(key).value = preferences[key];
+  $('start-page').value = preferences.startPage;
+  $('theme').textContent = preferences.theme === 'dark' ? '☀️ Helles Design' : '🌙 Dunkles Design';
   document.querySelector('meta[name=theme-color]').content =
     getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+}
+function saveAppearance(toggleTheme = false) {
+  const next = {...preferences, ...Object.fromEntries(new FormData($('appearance')))};
+  if (toggleTheme) next.theme = preferences.theme === 'dark' ? 'light' : 'dark';
+  try {
+    localStorage.setItem(appearanceKey, JSON.stringify(next));
+    preferences = next;
+    appearance();
+    $('appearance-status').textContent = 'Einstellungen gespeichert.';
+  } catch { $('appearance-status').textContent = 'Die Einstellungen konnten nicht gespeichert werden.'; }
+}
+function accountInfo() {
+  if (demoRole) return {name:demoRole === 'parent' ? 'Eltern' : 'Tochter', email:'Vorschau mit Beispieldaten', key:null};
+  let user = session?.user;
+  if (!user && session?.access_token) {
+    try {
+      const part = session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+      // JWT contents are used only for the display label, never for authorization.
+      user = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part), c => c.charCodeAt(0))));
+    } catch { user = {}; }
+  }
+  const key = user?.id || user?.sub;
+  const known = {'grevingcarsten@gmail.com':'Carsten','grevingkathrin@gmail.com':'Kathrin',
+    'mathildagreving@gmail.com':'Mathilda','mariettegreving@gmail.com':'Mariette'};
+  const meta = user?.user_metadata ?? {};
+  return {key, email:user?.email ?? '', name:(key && read('grevingbudgets.profile:' + key)?.firstName)
+    || meta.first_name || meta.full_name || known[user?.email?.toLowerCase()] || user?.email?.split('@')[0] || 'Konto'};
 }
 
 function notice(message = '') {
@@ -49,7 +86,8 @@ function notice(message = '') {
 
 function keepSession(data) {
   session = {access_token:data.access_token, refresh_token:data.refresh_token,
-    expires_at:data.expires_at ?? Math.floor(Date.now()/1000) + data.expires_in, lastActive:Date.now()};
+    expires_at:data.expires_at ?? Math.floor(Date.now()/1000) + data.expires_in,
+    user:data.user ?? session?.user, lastActive:Date.now()};
   localStorage.setItem(sessionKey, JSON.stringify(session));
 }
 
@@ -120,13 +158,27 @@ const balance = item => item.entries.reduce((sum, entry) => sum + entry.cents, 0
 
 function render() {
   const signedIn = Boolean(session || demoRole);
-  $('gate').hidden = signedIn;
-  $('login').hidden = demoAvailable;
+  $('gate').hidden = signedIn || settings;
+  $('login').hidden = demoAvailable || signedIn;
+  $('login-intro').hidden = demoAvailable;
   $('demo').hidden = !demoAvailable;
   $('settings').hidden = !settings;
   $('dashboard').hidden = !signedIn || settings;
   $('logout').hidden = !signedIn;
-  $('profile').textContent = signedIn ? '✓' : '?';
+  const account = accountInfo();
+  $('profile').textContent = signedIn ? Array.from(account.name)[0].toUpperCase() : '?';
+  $('profile').title = signedIn ? account.name + ' · Startseite öffnen' : 'Nicht angemeldet · Startseite öffnen';
+  $('profile').setAttribute('aria-label', $('profile').title);
+  $('account-status').textContent = signedIn ? (demoRole ? account.email + ' · ' + account.name : 'Angemeldet als ' + account.name + (account.email ? ' · ' + account.email : '')) : 'Nicht angemeldet';
+  $('cloud-reload').hidden = !signedIn;
+  $('profile-name-form').hidden = !session || !account.key;
+  if (document.activeElement !== $('profile-name-form').elements.firstName) $('profile-name-form').elements.firstName.value = session ? account.name : '';
+  $('sync').classList.toggle('sync-connected', Boolean(session));
+  $('cloud-check').hidden = !session;
+  $('budgets-nav').classList.toggle('active', !settings);
+  $('settings-nav').classList.toggle('active', settings);
+  $('budgets-nav').toggleAttribute('aria-current', !settings);
+  $('settings-nav').toggleAttribute('aria-current', settings);
   if (!signedIn) {
     $('dashboard').replaceChildren();
     return;
@@ -256,7 +308,7 @@ async function sync(manual = false) {
   if (busy) return;
   if (!session && !demoRole) {
     if (manual) {
-      settings = false;
+      settings = !demoAvailable;
       render();
       (demoAvailable ? $('demo').querySelector('button') : $('login').querySelector('input'))?.focus();
     }
@@ -264,9 +316,10 @@ async function sync(manual = false) {
   }
   busy = true;
   $('sync').disabled = true;
+  $('sync').classList.add('syncing');
   try { await load(); notice(manual?'Synchronisiert.':''); }
   catch (error) { notice(error.message); }
-  finally { $('sync').disabled = false; busy = false; render(); }
+  finally { $('sync').disabled = false; $('sync').classList.remove('syncing'); busy = false; render(); }
 }
 
 function navigate(showSettings) {
@@ -278,17 +331,42 @@ function navigate(showSettings) {
 
 $('scheme').replaceChildren(...schemeLabels.map(name => new Option(name,name.toLowerCase())));
 appearance();
-for (const id of ['scheme','theme']) $(id).onchange = () => {
-  localStorage.setItem(appearanceKey, JSON.stringify({scheme:$('scheme').value,theme:$('theme').value}));
-  appearance();
+$('appearance').onsubmit = event => { event.preventDefault(); saveAppearance(); };
+$('theme').onclick = () => saveAppearance(true);
+$('login-open').onclick = () => { navigate(true); $('login').querySelector('input').focus(); };
+$('cloud-reload').onclick = () => sync(true);
+$('profile-name-form').onsubmit = event => {
+  event.preventDefault();
+  const account = accountInfo();
+  const firstName = event.currentTarget.elements.firstName.value.trim();
+  if (!account.key || !firstName) return;
+  try {
+    localStorage.setItem('grevingbudgets.profile:' + account.key, JSON.stringify({firstName}));
+    $('profile-name-status').textContent = 'Vorname gespeichert.';
+    render();
+  } catch { $('profile-name-status').textContent = 'Der Vorname konnte nicht gespeichert werden.'; }
 };
 $('menu-toggle').onclick = () => {
   $('app-menu').hidden = !$('app-menu').hidden;
   $('menu-toggle').setAttribute('aria-expanded', String(!$('app-menu').hidden));
 };
-$('profile').onclick = () => navigate(!settings);
+$('profile').onclick = () => { navigate(false); window.scrollTo({top:0, behavior:'instant'}); };
 $('settings-nav').onclick = () => navigate(true);
+document.addEventListener('click', event => {
+  if (!event.target.closest('#app-menu, #menu-toggle')) {
+    $('app-menu').hidden = true;
+    $('menu-toggle').setAttribute('aria-expanded','false');
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('app-menu').hidden) {
+    $('app-menu').hidden = true;
+    $('menu-toggle').setAttribute('aria-expanded','false');
+    $('menu-toggle').focus();
+  }
+});
 $('budgets-nav').onclick = () => navigate(false);
+document.querySelector('.brand').onclick = event => { event.preventDefault(); navigate(false); };
 $('sync').onclick = () => sync(true);
 $('login').onsubmit = async event => {
   event.preventDefault();
@@ -339,6 +417,14 @@ $('remove').onclick = () => { if (!busy && confirm('Diese Buchung löschen?')) s
 document.querySelectorAll('[data-close]').forEach(button => {
   button.onclick = () => $(button.dataset.close).close();
 });
+
+$('install').hidden = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+$('install').onclick = async () => {
+  if (installPrompt) {
+    const prompt = installPrompt; installPrompt = null;
+    await prompt.prompt();
+  } else notice('Zum Installieren öffne das Browsermenü und wähle „App installieren“ oder „Zum Home-Bildschirm hinzufügen“.');
+};
 
 function offerUpdate(candidate) {
   worker = candidate;
