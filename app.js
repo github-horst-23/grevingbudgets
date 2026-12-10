@@ -1,0 +1,375 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+const config = window.GREVING_BUDGETS;
+const demoAvailable = new URLSearchParams(location.search).has('demo') || !config.supabaseUrl;
+const sessionKey = 'grevingbudgets.session.v1';
+const demoKey = 'grevingbudgets.demo.v1';
+const appearanceKey = 'grevingbudgets.appearance.v1';
+const schemeLabels = ['Energy', 'Lavender', 'Lagoon', 'Apricot', 'Verdelia', 'Noctara', 'Iriselle', 'Marea', 'Rosavelle'];
+const money = new Intl.NumberFormat('de-DE', {style:'currency', currency:'EUR'});
+const dayFormat = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Berlin', year:'numeric', month:'2-digit', day:'2-digit'});
+const today = () => dayFormat.format(new Date());
+const euros = cents => money.format((cents ?? 0) / 100);
+const dateLabel = day => day.split('-').reverse().join('.');
+const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[char]);
+
+function read(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+
+let session = demoAvailable ? null : read(sessionKey);
+let demoRole = null;
+let children = [];
+let childId = null;
+let budgetId = null;
+let settings = false;
+let edit = null;
+let busy = false;
+let worker;
+let updating = false;
+
+function appearance() {
+  const saved = read(appearanceKey) ?? {};
+  const name = schemeLabels.find(label => label.toLowerCase() === saved.scheme) ?? 'Energy';
+  $('scheme').value = name.toLowerCase();
+  $('theme').value = saved.theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.scheme = $('scheme').value;
+  document.documentElement.dataset.theme = $('theme').value;
+  document.querySelector('meta[name=theme-color]').content =
+    getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+}
+
+function notice(message = '') {
+  $('status').textContent = message;
+  $('status').hidden = !message;
+}
+
+function keepSession(data) {
+  session = {access_token:data.access_token, refresh_token:data.refresh_token,
+    expires_at:data.expires_at ?? Math.floor(Date.now()/1000) + data.expires_in, lastActive:Date.now()};
+  localStorage.setItem(sessionKey, JSON.stringify(session));
+}
+
+async function request(path, body, token) {
+  const headers = {apikey:config.publishableKey, 'Content-Type':'application/json'};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const response = await fetch(config.supabaseUrl.replace(/\/$/, '') + path, {
+    method:'POST', headers, body:JSON.stringify(body), cache:'no-store'
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(result?.code === '23505' ? 'Ein Budget mit diesem Namen gibt es bereits.' :
+      result?.code === '42501' ? 'Für diese Änderung fehlt die Berechtigung.' :
+      path.endsWith('password') ? 'Anmeldung fehlgeschlagen. Prüfe E-Mail und Passwort.' :
+      'Supabase meldet einen Fehler (' + response.status + ').');
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+async function rpc(name, body = {}) {
+  if (session.expires_at * 1000 < Date.now() + 60_000) {
+    try {
+      keepSession(await request('/auth/v1/token?grant_type=refresh_token', {refresh_token:session.refresh_token}));
+    } catch (error) {
+      if ([400,401,403].includes(error.status)) {
+        clearSession();
+        throw new Error('Deine Sitzung ist abgelaufen. Melde dich erneut an.');
+      }
+      throw error;
+    }
+  }
+  const result = await request('/rest/v1/rpc/greving_budgets_' + name, body, session.access_token);
+  session.lastActive = Date.now();
+  localStorage.setItem(sessionKey, JSON.stringify(session));
+  return result;
+}
+
+function clearSession() {
+  session = demoRole = childId = budgetId = null;
+  localStorage.removeItem(sessionKey);
+  children = [];
+}
+
+function demoData() {
+  return read(demoKey) ?? [
+    {id:'demo-a', name:'Mia', budgets:[
+      {id:'demo-clothes',name:'Kleidung',monthly:6000,nextMonthly:null,entries:[
+        {id:'demo-credit',day:today().slice(0,7)+'-01',cents:6000,note:'Monatlicher Zufluss',monthly:true},
+        {id:'demo-jeans',day:today(),cents:-2490,note:'Jeans',monthly:false}]},
+      {id:'demo-food',name:'Auswärts essen',monthly:3000,nextMonthly:null,entries:[
+        {id:'demo-food-credit',day:today().slice(0,7)+'-01',cents:3000,note:'Monatlicher Zufluss',monthly:true}]}]},
+    {id:'demo-b', name:'Lea', budgets:[]}
+  ];
+}
+
+async function load() {
+  if (demoRole) {
+    children = demoData().filter(child => demoRole === 'parent' || child.id === 'demo-a')
+      .map(child => ({...child,role:demoRole}));
+  } else if (session) children = await rpc('load');
+}
+
+const child = () => children.find(item => item.id === childId);
+const budget = () => child()?.budgets.find(item => item.id === budgetId);
+const balance = item => item.entries.reduce((sum, entry) => sum + entry.cents, 0);
+
+function render() {
+  const signedIn = Boolean(session || demoRole);
+  $('gate').hidden = signedIn;
+  $('login').hidden = demoAvailable;
+  $('demo').hidden = !demoAvailable;
+  $('settings').hidden = !settings;
+  $('dashboard').hidden = !signedIn || settings;
+  $('logout').hidden = !signedIn;
+  $('profile').textContent = signedIn ? '✓' : '?';
+  if (!signedIn) {
+    $('dashboard').replaceChildren();
+    return;
+  }
+  if (!child()) childId = children[0]?.id ?? null;
+  const active = child();
+  if (!active) {
+    $('dashboard').innerHTML = '<div class="panel"><h1>Budgets</h1><p>Für dieses Konto ist kein Kind freigeschaltet.</p></div>';
+    return;
+  }
+  if (!budget()) budgetId = active.budgets[0]?.id ?? null;
+  const selected = budget();
+  const parent = active.role === 'parent';
+  const selector = children.length > 1 ? `<label class="picker">Kind<select id="child-select">${children.map(item =>
+    `<option value="${safe(item.id)}" ${item.id===childId?'selected':''}>${safe(item.name)}</option>`).join('')}</select></label>` : '';
+  const cards = active.budgets.map(item => `<button class="budget-card" data-budget="${safe(item.id)}" aria-pressed="${item.id===budgetId}">
+    <span>${safe(item.name)}</span><strong>${euros(balance(item))}</strong><small>Verfügbar</small></button>`).join('');
+  $('dashboard').innerHTML = `<section class="overview"><div class="row"><div><p class="eyebrow">${safe(active.name)}${parent?'':' · Lesezugriff'}</p><h1>Budgets</h1></div>${selector}</div>
+    <div class="cards">${cards}</div>${parent?'<button data-action="new-budget">+ Budget</button>':''}</section>`
+    + (selected ? ledger(selected,parent) : '<div class="panel"><p>Es gibt noch keine Budgets.</p></div>');
+}
+
+function ledger(item, parent) {
+  const entries = [...item.entries].sort((a,b) => b.day.localeCompare(a.day));
+  const next = item.nextMonthly == null || item.nextMonthly === item.monthly ? '' : ' · ab nächsten Monat ' + euros(item.nextMonthly);
+  return `<section class="panel ledger"><div class="row"><div><h2>${safe(item.name)}</h2>
+    <p class="muted">Monatlich ${euros(item.monthly)}${next}</p></div>
+    ${parent?'<div class="actions"><button data-action="edit-budget" aria-label="Budget bearbeiten">Bearbeiten</button><button data-action="new-entry" class="primary">+ Buchung</button></div>':''}</div>
+    <h3>Buchungen</h3>${entries.length ? `<ul class="entries">${entries.map(entry => `<li>
+      <div><strong>${entry.monthly?'Monatlicher Zufluss':entry.cents>0?'Einnahme':'Ausgabe'}</strong>
+      <span class="muted">${dateLabel(entry.day)}</span>${entry.note && !entry.monthly?`<p>${safe(entry.note)}</p>`:''}</div>
+      <strong class="${entry.cents>0?'income':''}">${entry.cents>0?'+':''}${euros(entry.cents)}</strong>
+      ${parent&&!entry.monthly?`<button data-entry="${safe(entry.id)}" class="quiet" aria-label="Buchung bearbeiten">⋯</button>`:''}
+    </li>`).join('')}</ul>` : '<p class="muted">Noch keine Buchungen.</p>'}</section>`;
+}
+
+function editError(message = '') {
+  $('edit-error').textContent = message;
+  $('edit-error').hidden = !message;
+}
+
+function openEditor(type, item = null) {
+  if (child()?.role !== 'parent') return;
+  edit = {type, item, child:childId, budget:budgetId, requestId:crypto.randomUUID()};
+  $('remove').hidden = type !== 'entry' || !item;
+  const amount = cents => cents == null ? '' : (Math.abs(cents)/100).toFixed(2).replace('.',',');
+  $('editor-title').textContent = type === 'budget' ?
+    (item?'Budget bearbeiten':'Budget anlegen') : (item?'Buchung bearbeiten':'Buchung eintragen');
+  $('fields').innerHTML = type === 'budget' ?
+    `<label>Budgetname<input name="name" maxlength="60" required value="${safe(item?.name)}"></label>
+     <label>Monatlicher Zufluss in €<input name="amount" inputmode="decimal" required value="${amount(item?.nextMonthly ?? item?.monthly ?? 0)}"></label>
+     <p class="muted">${item?.monthly != null?'Änderungen gelten ab dem nächsten Kalendermonat.':'Der erste Zufluss wird für den laufenden Monat gebucht.'}</p>` :
+    `<label>Art<select name="direction"><option value="-1">Ausgabe</option><option value="1" ${item?.cents>0?'selected':''}>Einnahme</option></select></label>
+     <label>Betrag in €<input name="amount" inputmode="decimal" required value="${amount(item?.cents)}"></label>
+     <label>Datum<input name="day" type="date" required max="${today()}" value="${item?.day ?? today()}"></label>
+     <label>Notiz (optional)<textarea name="note" maxlength="500" rows="3">${safe(item?.note)}</textarea></label>`;
+  editError();
+  $('editor').showModal();
+}
+
+function parseAmount(value) {
+  const match = /^(\d{1,6})(?:[,.](\d{1,2}))?$/.exec(value.trim());
+  if (!match) throw new Error('Gib einen Eurobetrag ein, zum Beispiel 12,50.');
+  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}
+
+function demoSave(form, deleting) {
+  const data = demoData();
+  const active = data.find(item => item.id === edit.child);
+  if (edit.type === 'budget') {
+    const name = form.get('name').trim();
+    if (!name) throw new Error('Gib einen Budgetnamen ein.');
+    if (active.budgets.some(item => item.name === name && item.id !== edit.item?.id)) throw new Error('Der Budgetname ist schon vergeben.');
+    const monthly = parseAmount(form.get('amount'));
+    if (edit.item) Object.assign(active.budgets.find(item => item.id === edit.item.id), {name,nextMonthly:monthly});
+    else {
+      budgetId = crypto.randomUUID();
+      const entries = monthly ? [{id:crypto.randomUUID(),day:today().slice(0,7)+'-01',cents:monthly,note:'Monatlicher Zufluss',monthly:true}] : [];
+      active.budgets.push({id:budgetId,name,monthly,nextMonthly:null,entries});
+    }
+  } else {
+    const item = active.budgets.find(item => item.id === edit.budget);
+    item.entries = item.entries.filter(entry => entry.id !== edit.item?.id);
+    if (!deleting) item.entries.push(entryData(form));
+  }
+  localStorage.setItem(demoKey, JSON.stringify(data));
+}
+
+function entryData(form) {
+  const cents = parseAmount(form.get('amount')) * Number(form.get('direction'));
+  if (!cents) throw new Error('Der Betrag muss größer als 0 sein.');
+  return {id:edit.item?.id ?? edit.requestId, cents, day:form.get('day'),note:form.get('note').trim(),monthly:false};
+}
+
+async function save(deleting = false) {
+  if (busy) return;
+  const form = new FormData($('edit-form'));
+  busy = true;
+  $('edit-form').querySelectorAll('button').forEach(button => button.disabled = true);
+  editError();
+  try {
+    if (demoRole) demoSave(form, deleting);
+    else if (edit.type === 'budget') {
+      const name = form.get('name').trim();
+      if (!name) throw new Error('Gib einen Budgetnamen ein.');
+      budgetId = await rpc('save_budget', {p_child:edit.child,p_id:edit.item?.id ?? null,
+        p_name:name,p_monthly:parseAmount(form.get('amount'))});
+    } else {
+      const value = deleting ? {} : entryData(form);
+      await rpc('save_entry', {p_budget:edit.budget,p_id:edit.item?.id ?? null,
+        p_day:value.day ?? null,p_cents:value.cents ?? null,p_note:value.note ?? null,p_delete:deleting,p_create:edit.requestId});
+    }
+    $('editor').close();
+    try { await load(); notice(deleting?'Buchung gelöscht.':'Gespeichert.'); }
+    catch { notice('Gespeichert. Tippe auf Sync, um die Ansicht neu zu laden.'); }
+    render();
+  } catch (error) {
+    if (!session && !demoRole) { $('editor').close(); render(); notice(error.message); }
+    else editError(error.message);
+  } finally {
+    busy = false;
+    $('edit-form').querySelectorAll('button').forEach(button => button.disabled = false);
+  }
+}
+
+async function sync(manual = false) {
+  if (busy) return;
+  if (!session && !demoRole) {
+    if (manual) {
+      settings = false;
+      render();
+      (demoAvailable ? $('demo').querySelector('button') : $('login').querySelector('input'))?.focus();
+    }
+    return;
+  }
+  busy = true;
+  $('sync').disabled = true;
+  try { await load(); notice(manual?'Synchronisiert.':''); }
+  catch (error) { notice(error.message); }
+  finally { $('sync').disabled = false; busy = false; render(); }
+}
+
+function navigate(showSettings) {
+  settings = showSettings;
+  $('app-menu').hidden = true;
+  $('menu-toggle').setAttribute('aria-expanded','false');
+  render();
+}
+
+$('scheme').replaceChildren(...schemeLabels.map(name => new Option(name,name.toLowerCase())));
+appearance();
+for (const id of ['scheme','theme']) $(id).onchange = () => {
+  localStorage.setItem(appearanceKey, JSON.stringify({scheme:$('scheme').value,theme:$('theme').value}));
+  appearance();
+};
+$('menu-toggle').onclick = () => {
+  $('app-menu').hidden = !$('app-menu').hidden;
+  $('menu-toggle').setAttribute('aria-expanded', String(!$('app-menu').hidden));
+};
+$('profile').onclick = () => navigate(!settings);
+$('settings-nav').onclick = () => navigate(true);
+$('budgets-nav').onclick = () => navigate(false);
+$('sync').onclick = () => sync(true);
+$('login').onsubmit = async event => {
+  event.preventDefault();
+  if (busy) return;
+  const form = new FormData(event.currentTarget);
+  const submit = $('login').querySelector('button');
+  busy = true;
+  submit.disabled = true;
+  notice();
+  try {
+    keepSession(await request('/auth/v1/token?grant_type=password', Object.fromEntries(form)));
+    $('login').reset();
+  } catch (error) { notice(error.message); }
+  finally { busy = false; submit.disabled = false; }
+  if (session) { navigate(false); await sync(); }
+};
+$('logout').onclick = async () => {
+  if (busy) return;
+  const token = session?.access_token;
+  clearSession();
+  notice();
+  navigate(false);
+  if (token) await request('/auth/v1/logout?scope=local', {}, token).catch(() => {});
+};
+$('demo').onclick = event => {
+  const role = event.target.closest('[data-demo]')?.dataset.demo;
+  if (role) { demoRole = role; navigate(false); sync(); }
+};
+$('dashboard').onchange = event => {
+  if (event.target.id === 'child-select') { childId = event.target.value; budgetId = null; render(); }
+};
+$('dashboard').onclick = event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const {budget: selected, action, entry} = button.dataset;
+  if (selected) { budgetId = selected; render(); }
+  if (action === 'new-budget') openEditor('budget');
+  if (action === 'edit-budget') openEditor('budget', budget());
+  if (action === 'new-entry') openEditor('entry');
+  if (entry) {
+    const item = budget()?.entries.find(value => value.id === entry && !value.monthly);
+    if (item) openEditor('entry', item);
+  }
+};
+$('edit-form').onsubmit = event => { event.preventDefault(); save(); };
+$('editor').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+$('remove').onclick = () => { if (!busy && confirm('Diese Buchung löschen?')) save(true); };
+document.querySelectorAll('[data-close]').forEach(button => {
+  button.onclick = () => $(button.dataset.close).close();
+});
+
+function offerUpdate(candidate) {
+  worker = candidate;
+  $('update-open').hidden = false;
+  if (!$('editor').open && !$('update').open) $('update').showModal();
+}
+$('update-open').onclick = () => { if (worker && !$('editor').open) $('update').showModal(); };
+$('update-now').onclick = () => {
+  if (busy || !worker) return;
+  updating = true;
+  worker.postMessage({type:'SKIP_WAITING'});
+};
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating) location.reload(); });
+  navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).then(registration => {
+    if (registration.waiting) offerUpdate(registration.waiting);
+    registration.addEventListener('updatefound', () => {
+      const installing = registration.installing;
+      installing?.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(installing);
+      });
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        registration.update().catch(() => {});
+        if (!$('editor').open) sync();
+      }
+    });
+  }).catch(() => {});
+}
+
+if (session && Date.now() - session.lastActive > 30 * 86400_000) clearSession();
+render();
+sync();
