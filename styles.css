@@ -229,3 +229,5 @@ html{scroll-padding-bottom:110px}
  :root[data-font=large] .overview-heading{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:350px){.overview-heading{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:minmax(0,1fr)}}
+
+@media(max-width:650px){.ledger-heading>.actions{align-items:stretch}.ledger-heading button{line-height:1.35}.ledger-heading [data-action=edit-budget]{font-size:.875rem}}

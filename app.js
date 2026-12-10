@@ -12,6 +12,10 @@ const dayFormat = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Berlin', ye
 const today = () => dayFormat.format(new Date());
 const euros = cents => money.format((cents ?? 0) / 100);
 const dateLabel = day => day.split('-').reverse().join('.');
+const nextMonth = () => {
+  const [year, month] = today().split('-').map(Number);
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0,10);
+};
 const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[char]);
@@ -136,11 +140,11 @@ function clearSession() {
 function demoData() {
   return read(demoKey) ?? [
     {id:'demo-a', name:'Mia', budgets:[
-      {id:'demo-clothes',name:'Kleidung',monthly:6000,nextMonthly:null,entries:[
-        {id:'demo-credit',day:today().slice(0,7)+'-01',cents:6000,note:'Monatlicher Zufluss',monthly:true},
+      {id:'demo-clothes',name:'Kleidung',monthly:7000,nextMonthly:null,entries:[
+        {id:'demo-credit',day:today().slice(0,7)+'-01',cents:7000,note:'Monatlicher Zufluss',monthly:true},
         {id:'demo-jeans',day:today(),cents:-2490,note:'Jeans',monthly:false}]},
-      {id:'demo-food',name:'Auswärts essen',monthly:3000,nextMonthly:null,entries:[
-        {id:'demo-food-credit',day:today().slice(0,7)+'-01',cents:3000,note:'Monatlicher Zufluss',monthly:true}]}]},
+      {id:'demo-food',name:'Auswärts essen',monthly:1500,nextMonthly:null,entries:[
+        {id:'demo-food-credit',day:today().slice(0,7)+'-01',cents:1500,note:'Monatlicher Zufluss',monthly:true}]}]},
     {id:'demo-b', name:'Lea', budgets:[]}
   ];
 }
@@ -203,10 +207,10 @@ function render() {
 
 function ledger(item, parent) {
   const entries = [...item.entries].sort((a,b) => b.day.localeCompare(a.day));
-  const next = item.nextMonthly == null || item.nextMonthly === item.monthly ? '' : ' · ab nächsten Monat ' + euros(item.nextMonthly);
+  const next = item.nextMonthly == null || item.nextMonthly === item.monthly ? '' : ' · ab ' + dateLabel(nextMonth()) + ' ' + euros(item.nextMonthly);
   return `<section class="panel ledger"><div class="row ledger-heading"><div><h2>${safe(item.name)}</h2>
-    <p class="muted">Monatlich ${euros(item.monthly)}${next}</p></div>
-    ${parent?'<div class="actions"><button data-action="edit-budget" aria-label="Budget bearbeiten">Bearbeiten</button><button data-action="new-entry" class="primary">+ Buchung</button></div>':''}</div>
+    <p class="muted">Monatsbudget ${euros(item.monthly)} · zum 01.${next}</p></div>
+    ${parent?'<div class="actions"><button data-action="edit-budget" aria-label="Monatsbudget anpassen">Monatsbudget anpassen</button><button data-action="new-entry" class="primary">+ Buchung</button></div>':''}</div>
     <h3>Buchungen</h3>${entries.length ? `<ul class="entries">${entries.map(entry => `<li>
       <div><strong>${entry.monthly?'Monatlicher Zufluss':entry.cents>0?'Einnahme':'Ausgabe'}</strong>
       <span class="muted">${dateLabel(entry.day)}</span>${entry.note && !entry.monthly?`<p>${safe(entry.note)}</p>`:''}</div>
@@ -226,11 +230,11 @@ function openEditor(type, item = null) {
   $('remove').hidden = type !== 'entry' || !item;
   const amount = cents => cents == null ? '' : (Math.abs(cents)/100).toFixed(2).replace('.',',');
   $('editor-title').textContent = type === 'budget' ?
-    (item?'Budget bearbeiten':'Budget anlegen') : (item?'Buchung bearbeiten':'Buchung eintragen');
+    (item?'Monatsbudget anpassen':'Budget anlegen') : (item?'Buchung bearbeiten':'Buchung eintragen');
   $('fields').innerHTML = type === 'budget' ?
     `<label>Budgetname<input name="name" maxlength="60" required value="${safe(item?.name)}"></label>
-     <label>Monatlicher Zufluss in €<input name="amount" inputmode="decimal" required value="${amount(item?.nextMonthly ?? item?.monthly ?? 0)}"></label>
-     <p class="muted">${item?.monthly != null?'Änderungen gelten ab dem nächsten Kalendermonat.':'Der erste Zufluss wird für den laufenden Monat gebucht.'}</p>` :
+     <label>Monatsbudget in €<input name="amount" inputmode="decimal" required value="${amount(item?.nextMonthly ?? item?.monthly ?? 0)}"></label>
+     <p class="muted">${item?.monthly != null ? 'Dieser Betrag gilt ab ' + dateLabel(nextMonth()) + '. Die Gutschrift erfolgt jeden Monat zum 01. Bereits gebuchte Beträge bleiben erhalten.' : 'Der erste Zufluss wird für den laufenden Monat mit Datum zum 01. gebucht. Danach erfolgt die Gutschrift jeden Monat zum 01.'}</p>` :
     `<label>Art<select name="direction"><option value="-1">Ausgabe</option><option value="1" ${item?.cents>0?'selected':''}>Einnahme</option></select></label>
      <label>Betrag in €<input name="amount" inputmode="decimal" required value="${amount(item?.cents)}"></label>
      <label>Datum<input name="day" type="date" required max="${today()}" value="${item?.day ?? today()}"></label>

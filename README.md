@@ -108,3 +108,9 @@ GrevingBudgets hat die Manifest-ID `/?app=grevingbudgets`, eigene Speicher- und 
 ## Smartphone-Darstellung
 
 Die mobile Ansicht wurde bei 384 × 832 CSS-Pixeln für das Galaxy S24 FE geprüft. Bei Standardschrift stehen zwei Budgetkarten nebeneinander; mit größerer Schrift wechseln sie auf schmalen Geräten untereinander. Buchungsaktionen und Eingabefelder haben große Touchflächen. Buchungen zeigen ihre Beträge in einer eigenen Zeile. Dialoge passen sich der verfügbaren Bildschirmhöhe an und lassen sich bei eingeblendeter Tastatur scrollen. Die reale Tastatur und Browserleisten können je nach Gerät und Einstellungen abweichen.
+
+## Monatsbudget anpassen
+
+Eltern öffnen im gewünschten Budget **Monatsbudget anpassen**, ändern den Eurobetrag und speichern. Der Dialog nennt das Wirksamkeitsdatum: Änderungen gelten ab dem nächsten Monatsersten. Bereits gebuchte Zuflüsse bleiben erhalten. Töchter sehen keine Bearbeitungs- oder Buchungsaktionen; Schreibzugriffe erfordern auch serverseitig die Elternrolle.
+
+Das vollständige Quellpaket enthält `supabase/04-anfangsstaende.sql`: Es nimmt vier Anfangsstände entgegen und setzt für beide Kinder Kleidung auf 70 Euro und Auswärts essen auf 15 Euro ab dem nächsten Monatsersten. Vor Ausführung die vier NULL-Platzhalter durch Eurobeträge ersetzen. Die Anfangsstände werden als separate Buchungen zum vorhandenen Guthaben addiert.
