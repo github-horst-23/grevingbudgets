@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="./styles.css">
   <script defer src="./config.js"></script>
   <script defer src="./app.js"></script>
+<link rel="stylesheet" href="greving-ui.css">
+<script src="greving-ui.js"></script>
 </head>
 <body>
 <div class="app-shell">
@@ -29,6 +31,10 @@
     <button id="budgets-nav"><span class="menu-link-inner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h12a3 3 0 0 1 3 3v14H7a3 3 0 0 1-3-3V4Zm0 14a3 3 0 0 1 3-3h12M8 8h7M8 11h5"/></svg>Budgets</span></button>
     <button id="settings-nav"><span class="menu-link-inner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h3m6 0h9M3 12h10m6 0h2M3 19h3m6 0h9"/><circle cx="9" cy="5" r="3"/><circle cx="16" cy="12" r="3"/><circle cx="9" cy="19" r="3"/></svg>Einstellungen</span></button>
   </nav>
+  <aside id="update" class="ux-update" hidden><div class="dialog-body">
+    <h2>Neue App-Version verfügbar</h2><p>Eine neue Version von GrevingBudgets ist bereit.</p>
+    <div class="actions"><button data-close="update">Später</button><button id="update-now" class="primary">Jetzt aktualisieren</button></div>
+  </div></aside>
   <main>
     <p id="status" role="status" hidden></p>
     <section id="gate" class="panel gate" hidden>
@@ -89,8 +95,5 @@
     <div id="fields"></div><p id="edit-error" role="alert" hidden></p>
     <footer class="row"><button id="remove" class="danger" type="button" hidden>Löschen</button><button class="primary" type="submit">Speichern</button></footer>
   </form></dialog>
-  <dialog id="update"><div class="dialog-body">
-    <h2>Neue App-Version verfügbar</h2><p>Eine neue Version von GrevingBudgets ist bereit.</p>
-    <div class="actions"><button data-close="update">Später</button><button id="update-now" class="primary">Jetzt aktualisieren</button></div>
-  </div></dialog>
+
 </body></html>

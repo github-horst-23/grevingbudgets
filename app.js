@@ -32,6 +32,7 @@ let budgetId = null;
 let settings = false;
 let edit = null;
 let busy = false;
+let lastSync=null,lastSyncError='';
 let worker;
 let installPrompt;
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; });
@@ -48,6 +49,7 @@ let preferences = {
 };
 settings = preferences.startPage === 'settings';
 function appearance() {
+  preferences=window.GrevingUX?.display('budgets',session?.user?.id,preferences)||preferences;
   for (const key of ['scheme','theme','font','density']) document.documentElement.dataset[key] = preferences[key];
   for (const key of ['scheme','font','density']) $(key).value = preferences[key];
   $('start-page').value = preferences.startPage;
@@ -59,10 +61,12 @@ function saveAppearance(toggleTheme = false) {
   const next = {...preferences, ...Object.fromEntries(new FormData($('appearance')))};
   if (toggleTheme) next.theme = preferences.theme === 'dark' ? 'light' : 'dark';
   try {
+    window.GrevingUX?.saveDevice('budgets',session?.user?.id,next);
     localStorage.setItem(appearanceKey, JSON.stringify(next));
     preferences = next;
     appearance();
     $('appearance-status').textContent = 'Einstellungen gespeichert.';
+    window.GrevingUX?.clean(document.querySelector('#appearance'));
   } catch { $('appearance-status').textContent = 'Die Einstellungen konnten nicht gespeichert werden.'; }
 }
 function accountInfo() {
@@ -186,7 +190,7 @@ async function load() {
   if (demoRole) {
     children = demoData().filter(child => demoRole === 'parent' || child.id === 'demo-a')
       .map(child => ({...child,role:demoRole}));
-  } else if (session) children = await rpc('load');
+  } else if (session) {try{children = await rpc('load');lastSync=Date.now();lastSyncError='';}catch(error){lastSyncError=error.message;throw error;}}
 }
 
 const child = () => children.find(item => item.id === childId);
@@ -330,6 +334,7 @@ async function save(deleting = false) {
       await rpc('save_entry', {p_budget:edit.budget,p_id:edit.item?.id ?? null,
         p_day:value.day ?? null,p_cents:value.cents ?? null,p_note:value.note ?? null,p_delete:deleting,p_create:edit.requestId});
     }
+    window.GrevingUX?.clean($('edit-form'));
     $('editor').close();
     try { await load(); notice(deleting?'Buchung gelöscht.':'Gespeichert.'); }
     catch { notice('Gespeichert. Tippe auf Sync, um die Ansicht neu zu laden.'); }
@@ -508,7 +513,7 @@ $('edit-form').onsubmit = event => { event.preventDefault(); save(); };
 $('editor').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 $('remove').onclick = () => { if (!busy && confirm('Diese Buchung löschen?')) save(true); };
 document.querySelectorAll('[data-close]').forEach(button => {
-  button.onclick = () => $(button.dataset.close).close();
+  button.onclick = () => {const target=$(button.dataset.close);if(target.close)target.close();else target.hidden=true;};
 });
 
 $('install').hidden = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -522,11 +527,11 @@ $('install').onclick = async () => {
 function offerUpdate(candidate) {
   worker = candidate;
   $('update-open').hidden = false;
-  if (!$('editor').open && !$('update').open) $('update').showModal();
+  $('update').hidden=false;
 }
-$('update-open').onclick = () => { if (worker && !$('editor').open) $('update').showModal(); };
+$('update-open').onclick = () => { if(worker){$('update').hidden=false;$('update').scrollIntoView({block:'start'});} };
 $('update-now').onclick = () => {
-  if (busy || !worker) return;
+  if (busy || !worker || (window.GrevingUX && !window.GrevingUX.confirmLeave())) return;
   updating = true;
   worker.postMessage({type:'SKIP_WAITING'});
 };
@@ -552,3 +557,8 @@ if ('serviceWorker' in navigator) {
 if (session && Date.now() - session.lastActive > 30 * 86400_000) clearSession();
 render();
 sync();
+
+const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.1.0',url:config.supabaseUrl,key:config.publishableKey,
+ profile:'#profile',brand:'a.brand',menu:'#app-menu',toggle:'#menu-toggle',sync:'#sync',install:'#install',update:'#update-open',settings:'#settings',account:()=>!demoRole?session?.user:null,
+ token:async()=>{await ensureSession();return session.access_token;},home:()=>{navigate(false);window.scrollTo(0,0);},state:()=>({busy,ready:Boolean(lastSync),error:lastSyncError,time:lastSync}),defaults:()=>preferences,
+ applyScheme:scheme=>{preferences.scheme=scheme;document.documentElement.dataset.scheme=scheme;},offline:'Anmeldung und echte Budgetdaten benötigen Internet. Demodaten bleiben getrennt im lokalen Browser.'});

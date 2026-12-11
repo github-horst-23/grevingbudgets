@@ -1,8 +1,8 @@
 'use strict';
 
 const prefix = 'grevingbudgets:' + self.registration.scope + ':';
-const cacheName = prefix + '1.0.9';
-const files = ['./','./index.html','./config.js','./app.js','./styles.css','./manifest.webmanifest',
+const cacheName = prefix + '1.1.0';
+const files = ['./greving-ui.js','./greving-ui.css','./','./index.html','./config.js','./app.js','./styles.css','./manifest.webmanifest',
   './icons/icon-blue-192.png','./icons/icon-blue-512.png'];
 const assets = new Set(files.map(path => new URL(path, self.registration.scope).href));
 
