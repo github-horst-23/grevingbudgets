@@ -95,11 +95,11 @@ function keepSession(data) {
   localStorage.setItem(sessionKey, JSON.stringify(session));
 }
 
-async function request(path, body, token) {
+async function request(path, body, token, method = 'POST') {
   const headers = {apikey:config.publishableKey, 'Content-Type':'application/json'};
   if (token) headers.Authorization = 'Bearer ' + token;
   const response = await fetch(config.supabaseUrl.replace(/\/$/, '') + path, {
-    method:'POST', headers, body:JSON.stringify(body), cache:'no-store'
+    method, headers, body:method === 'GET' ? undefined : JSON.stringify(body), cache:'no-store'
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) {
@@ -108,12 +108,14 @@ async function request(path, body, token) {
       path.endsWith('password') ? 'Anmeldung fehlgeschlagen. Prüfe E-Mail und Passwort.' :
       'Supabase meldet einen Fehler (' + response.status + ').');
     error.status = response.status;
+    error.code = result?.code || result?.error_code;
     throw error;
   }
   return result;
 }
 
-async function rpc(name, body = {}) {
+async function ensureSession() {
+  if (!session || demoRole) throw new Error('Melde dich zuerst mit deinem Konto an.');
   if (session.expires_at * 1000 < Date.now() + 60_000) {
     try {
       keepSession(await request('/auth/v1/token?grant_type=refresh_token', {refresh_token:session.refresh_token}));
@@ -125,13 +127,44 @@ async function rpc(name, body = {}) {
       throw error;
     }
   }
+}
+
+async function rpc(name, body = {}) {
+  await ensureSession();
   const result = await request('/rest/v1/rpc/greving_budgets_' + name, body, session.access_token);
   session.lastActive = Date.now();
   localStorage.setItem(sessionKey, JSON.stringify(session));
   return result;
 }
 
+function clearPasswordForm() {
+  $('password-form').reset();
+  $('password-verification').hidden = true;
+  $('password-form').elements.nonce.required = false;
+  $('password-status').textContent = '';
+}
+function passwordError(error) {
+  const messages = {
+    current_password_mismatch:'Das aktuelle Passwort ist nicht korrekt.',
+    invalid_credentials:'Das aktuelle Passwort ist nicht korrekt.',
+    weak_password:'Das neue Passwort erfüllt die Passwortregeln deines Kontos nicht. Wähle ein längeres Passwort mit unterschiedlichen Zeichen.',
+    same_password:'Wähle ein anderes Passwort als bisher.',
+    reauthentication_needed:'Fordere einen Bestätigungscode an und gib ihn zusammen mit deinen Passwörtern ein.',
+    reauthentication_not_valid:'Der Bestätigungscode ist ungültig oder abgelaufen. Fordere einen neuen Code an.',
+    over_email_send_rate_limit:'Zu viele Code-Anfragen. Bitte versuche es später erneut.',
+    over_sms_send_rate_limit:'Zu viele Code-Anfragen. Bitte versuche es später erneut.',
+    over_request_rate_limit:'Zu viele Versuche. Bitte versuche es später erneut.',
+    insufficient_aal:'Für dieses Konto ist eine Anmeldung mit Zwei-Faktor-Bestätigung erforderlich.',
+    session_not_found:'Deine Sitzung ist abgelaufen. Melde dich erneut an.',
+    refresh_token_not_found:'Deine Sitzung ist abgelaufen. Melde dich erneut an.'
+  };
+  return messages[error.code] || (error.status === 429 ? 'Zu viele Versuche. Bitte versuche es später erneut.' :
+    error.status === 401 ? 'Deine Sitzung ist abgelaufen. Melde dich erneut an.' :
+    error.status ? 'Die Passwortänderung konnte nicht abgeschlossen werden. Bitte versuche es erneut.' :
+    error instanceof TypeError ? 'Keine Verbindung zu Supabase. Prüfe deine Internetverbindung.' : error.message);
+}
 function clearSession() {
+  clearPasswordForm();
   session = demoRole = childId = budgetId = null;
   localStorage.removeItem(sessionKey);
   children = [];
@@ -169,7 +202,9 @@ function render() {
   $('settings').hidden = !settings;
   $('dashboard').hidden = !signedIn || settings;
   $('logout').hidden = !signedIn;
+  $('password-panel').hidden = !session || Boolean(demoRole);
   const account = accountInfo();
+  $('password-username').value = session ? account.email : '';
   $('profile').textContent = signedIn ? Array.from(account.name)[0].toUpperCase() : '?';
   $('profile').title = signedIn ? account.name + ' · Startseite öffnen' : 'Nicht angemeldet · Startseite öffnen';
   $('profile').setAttribute('aria-label', $('profile').title);
@@ -326,8 +361,9 @@ async function sync(manual = false) {
   finally { $('sync').disabled = false; $('sync').classList.remove('syncing'); busy = false; render(); }
 }
 
-function navigate(showSettings) {
-  settings = showSettings;
+function navigate(showEinstellungen) {
+  if (!showEinstellungen) clearPasswordForm();
+  settings = showEinstellungen;
   $('app-menu').hidden = true;
   $('menu-toggle').setAttribute('aria-expanded','false');
   render();
@@ -386,6 +422,59 @@ $('login').onsubmit = async event => {
   } catch (error) { notice(error.message); }
   finally { busy = false; submit.disabled = false; }
   if (session) { navigate(false); await sync(); }
+};
+$('password-form').onsubmit = async event => {
+  event.preventDefault();
+  if (busy || !session || demoRole) return;
+  const form = event.currentTarget;
+  const currentPassword = form.elements.currentPassword.value;
+  const password = form.elements.newPassword.value;
+  if (!currentPassword) { $('password-status').textContent = 'Gib dein aktuelles Passwort ein.'; return; }
+  if (password.length < 8) { $('password-status').textContent = 'Das neue Passwort muss mindestens 8 Zeichen haben.'; return; }
+  if (password !== form.elements.confirmPassword.value) {
+    $('password-status').textContent = 'Die neuen Passwörter stimmen nicht überein.';
+    return;
+  }
+  if (password === currentPassword) { $('password-status').textContent = 'Wähle ein anderes Passwort als bisher.'; return; }
+  const nonce = form.elements.nonce.value.trim();
+  busy = true;
+  form.querySelectorAll('input,button').forEach(element => element.disabled = true);
+  $('password-status').textContent = 'Passwort wird geändert …';
+  try {
+    await ensureSession();
+    const user = await request('/auth/v1/user', {password, current_password:currentPassword, ...(nonce ? {nonce} : {})}, session.access_token, 'PUT');
+    // Credentials never enter local storage. Supabase changes the shared Auth user.
+    session.user = user;
+    session.lastActive = Date.now();
+    clearPasswordForm();
+    try { localStorage.setItem(sessionKey, JSON.stringify(session)); } catch { /* Password is already changed. */ }
+    $('password-status').textContent = 'Passwort geändert. Es gilt ab sofort für dein Konto in allen GrevingApps. Melde dich dort bei Bedarf mit dem neuen Passwort erneut an.';
+  } catch (error) {
+    form.elements.currentPassword.value = '';
+    form.elements.newPassword.value = '';
+    form.elements.confirmPassword.value = '';
+    form.elements.nonce.value = '';
+    if (['reauthentication_needed','reauthentication_not_valid'].includes(error.code)) {
+      $('password-verification').hidden = false;
+      form.elements.nonce.required = true;
+    }
+    $('password-status').textContent = passwordError(error);
+  } finally {
+    busy = false;
+    form.querySelectorAll('input,button').forEach(element => element.disabled = false);
+    render();
+  }
+};
+$('password-send-code').onclick = async () => {
+  if (busy || !session || demoRole) return;
+  busy = true;
+  $('password-send-code').disabled = true;
+  try {
+    await ensureSession();
+    await request('/auth/v1/reauthenticate', undefined, session.access_token, 'GET');
+    $('password-status').textContent = 'Bestätigungscode gesendet. Gib ihn und deine Passwörter ein und wähle „Passwort ändern“.';
+  } catch (error) { $('password-status').textContent = passwordError(error); }
+  finally { busy = false; $('password-send-code').disabled = false; render(); }
 };
 $('logout').onclick = async () => {
   if (busy) return;

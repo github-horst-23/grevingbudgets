@@ -231,3 +231,6 @@ html{scroll-padding-bottom:110px}
 @media(max-width:350px){.overview-heading{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:minmax(0,1fr)}}
 
 @media(max-width:650px){.ledger-heading>.actions{align-items:stretch}.ledger-heading button{line-height:1.35}.ledger-heading [data-action=edit-budget]{font-size:.875rem}}
+
+#password-panel>p{margin:.75rem 0;line-height:1.6}#password-form{max-width:520px}#password-form>button{margin-top:16px}#password-verification{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}#password-verification>button{margin-top:12px}#password-status{overflow-wrap:anywhere}
+@media(max-width:650px){#password-form>button,#password-send-code{width:100%}#password-panel h2{line-height:1.35}}

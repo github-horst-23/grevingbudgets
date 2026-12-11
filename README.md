@@ -21,7 +21,7 @@ Die App benötigt keinen Build-Schritt.
 
 1. Das Paket **GrevingBudgets-GitHub-Pages.zip** entpacken.
 2. Den Inhalt in das GitHub-Repository hochladen. `index.html` muss direkt auf der obersten Repository-Ebene liegen. Den Ordner `icons/` ebenfalls übernehmen.
-3. Unter **Settings → Pages → Build and deployment** die Quelle **Deploy from a branch** auswählen.
+3. Unter **Einstellungen → Pages → Build and deployment** die Quelle **Deploy from a branch** auswählen.
 4. Branch **main** und Ordner **/(root)** wählen und speichern.
 5. Nach erfolgreicher Veröffentlichung die von GitHub angezeigte HTTPS-Adresse öffnen.
 
@@ -73,8 +73,8 @@ Der Monatsjob prüft alle 15 Minuten auf fehlende Gutschriften. Der maßgebliche
 ## Navigation und Darstellung
 
 - Das Kontokästchen und der App-Name führen zur Budget-Startseite.
-- Über den Menübutton erreichst du **Budgets** und **Settings**. Auf dem Smartphone schwebt der Menübutton unten rechts.
-- In **Settings** findest du Personalisierung, Anmeldung, Synchronisierung und Abmelden.
+- Über den Menübutton erreichst du **Budgets** und **Einstellungen**. Auf dem Smartphone schwebt der Menübutton unten rechts.
+- In **Einstellungen** findest du Personalisierung, Anmeldung, Synchronisierung und Abmelden.
 - Darstellungsoptionen und ein optional angepasster Vorname werden lokal auf dem jeweiligen Gerät gespeichert.
 
 ## Lokale Vorschau
@@ -114,3 +114,15 @@ Die mobile Ansicht wurde bei 384 × 832 CSS-Pixeln für das Galaxy S24 FE geprü
 Eltern öffnen im gewünschten Budget **Monatsbudget anpassen**, ändern den Eurobetrag und speichern. Der Dialog nennt das Wirksamkeitsdatum: Änderungen gelten ab dem nächsten Monatsersten. Bereits gebuchte Zuflüsse bleiben erhalten. Töchter sehen keine Bearbeitungs- oder Buchungsaktionen; Schreibzugriffe erfordern auch serverseitig die Elternrolle.
 
 Das vollständige Quellpaket enthält `supabase/04-anfangsstaende.sql`: Es nimmt vier Anfangsstände entgegen und setzt für beide Kinder Kleidung auf 70 Euro und Auswärts essen auf 15 Euro ab dem nächsten Monatsersten. Vor Ausführung die vier NULL-Platzhalter durch Eurobeträge ersetzen. Die Anfangsstände werden als separate Buchungen zum vorhandenen Guthaben addiert.
+
+## Passwort für alle GrevingApps ändern
+
+Unter **Einstellungen → Passwort ändern** können angemeldete Nutzer ihr eigenes Kontopasswort ändern. Aktuelles Passwort, neues Passwort mit mindestens acht Zeichen und die Wiederholung eingeben. Zusätzliche Passwortregeln prüft Supabase. Falls eine zusätzliche Bestätigung erforderlich ist, kann über den eingeblendeten Button ein Code angefordert und eingegeben werden.
+
+Die Änderung erfolgt direkt am gemeinsamen Supabase-Auth-Konto. Das neue Passwort gilt für alle GrevingApps, die dasselbe Supabase-Projekt und dasselbe Konto verwenden. In anderen Apps kann anschließend eine erneute Anmeldung erforderlich sein. Es wird kein eigenes Passwort pro App gespeichert. Budgetrechte ändern sich nicht; auch Töchter können ihr eigenes Passwort ändern, ohne Schreibzugriff auf Budgets zu erhalten.
+
+Das Formular wird nur bei echter Anmeldung angezeigt, nicht in der Demo. Passwörter werden nicht in lokalen Einstellungen oder Budgettabellen gespeichert. Eine SQL-Migration ist für diese Funktion nicht erforderlich.
+
+Die Auth-Aufrufe verwenden ausschließlich die Sitzung des angemeldeten Kontos und den öffentlichen Projektschlüssel. Die Tests unter `tests/password-change.test.cjs` im vollständigen Quellpaket simulieren Serverantworten; sie ändern keine echten Konten.
+
+Technische Referenz: [Supabase Passwortsicherheit](https://supabase.com/docs/guides/auth/password-security).
