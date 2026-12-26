@@ -80,11 +80,9 @@ function accountInfo() {
     } catch { user = {}; }
   }
   const key = user?.id || user?.sub;
-  const known = {'grevingcarsten@gmail.com':'Carsten','grevingkathrin@gmail.com':'Kathrin',
-    'mathildagreving@gmail.com':'Mathilda','mariettegreving@gmail.com':'Mariette'};
   const meta = user?.user_metadata ?? {};
   return {key, email:user?.email ?? '', name:(key && read('grevingbudgets.profile:' + key)?.firstName)
-    || meta.first_name || meta.full_name || known[user?.email?.toLowerCase()] || user?.email?.split('@')[0] || 'Konto'};
+    || meta.first_name || meta.full_name || session?.displayName || user?.email?.split('@')[0] || 'Konto'};
 }
 
 function notice(message = '') {
@@ -95,7 +93,7 @@ function notice(message = '') {
 function keepSession(data) {
   session = {access_token:data.access_token, refresh_token:data.refresh_token,
     expires_at:data.expires_at ?? Math.floor(Date.now()/1000) + data.expires_in,
-    user:data.user ?? session?.user, lastActive:Date.now()};
+    user:data.user ?? session?.user, displayName:session?.displayName, lastActive:Date.now()};
   localStorage.setItem(sessionKey, JSON.stringify(session));
 }
 
@@ -186,11 +184,24 @@ function demoData() {
   ];
 }
 
+async function loadDisplayName() {
+  if (session.displayName) return;
+  try {
+    // Die Datenbank ordnet dem angemeldeten Konto den Vornamen zu; nur für die Anzeige.
+    await ensureSession();
+    const current = session;
+    const name = await request('/rest/v1/rpc/shopping_actor_name', {}, current.access_token);
+    if (session !== current || typeof name !== 'string' || !name || name === 'Unbekannt') return;
+    session.displayName = name;
+    localStorage.setItem(sessionKey, JSON.stringify(session));
+  } catch { /* Ohne Namen bleibt die bisherige Ersatzanzeige; Budgets laden trotzdem. */ }
+}
+
 async function load() {
   if (demoRole) {
     children = demoData().filter(child => demoRole === 'parent' || child.id === 'demo-a')
       .map(child => ({...child,role:demoRole}));
-  } else if (session) {try{children = await rpc('load');lastSync=Date.now();lastSyncError='';}catch(error){lastSyncError=error.message;throw error;}}
+  } else if (session) {await loadDisplayName();try{children = await rpc('load');lastSync=Date.now();lastSyncError='';}catch(error){lastSyncError=error.message;throw error;}}
 }
 
 const child = () => children.find(item => item.id === childId);
@@ -558,7 +569,7 @@ if (session && Date.now() - session.lastActive > 30 * 86400_000) clearSession();
 render();
 sync();
 
-const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.1.0',url:config.supabaseUrl,key:config.publishableKey,
+const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.1.1',url:config.supabaseUrl,key:config.publishableKey,
  profile:'#profile',brand:'a.brand',menu:'#app-menu',toggle:'#menu-toggle',sync:'#sync',install:'#install',update:'#update-open',settings:'#settings',account:()=>!demoRole?session?.user:null,
  token:async()=>{await ensureSession();return session.access_token;},home:()=>{navigate(false);window.scrollTo(0,0);},state:()=>({busy,ready:Boolean(lastSync),error:lastSyncError,time:lastSync}),defaults:()=>preferences,
  applyScheme:scheme=>{preferences.scheme=scheme;document.documentElement.dataset.scheme=scheme;},offline:'Anmeldung und echte Budgetdaten benötigen Internet. Demodaten bleiben getrennt im lokalen Browser.'});
