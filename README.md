@@ -72,8 +72,8 @@ Der Monatsjob prüft alle 15 Minuten auf fehlende Gutschriften. Der maßgebliche
 
 ## Navigation und Darstellung
 
-- Das Kontokästchen und der App-Name führen zur Budget-Startseite.
-- Über den Menübutton erreichst du **Budgets** und **Einstellungen**. Auf dem Smartphone schwebt der Menübutton unten rechts.
+- Der App-Name führt zur Budget-Startseite.
+- Dein Kontozeichen oben rechts öffnet die **Einstellungen**, **‹ Budgets** führt zurück.
 - In **Einstellungen** findest du Personalisierung, Anmeldung, Synchronisierung und Abmelden.
 - Darstellungsoptionen und ein optional angepasster Vorname werden lokal auf dem jeweiligen Gerät gespeichert.
 

@@ -246,13 +246,28 @@ function render() {
   if (!budget()) budgetId = active.budgets[0]?.id ?? null;
   const selected = budget();
   const parent = active.role === 'parent';
-  const selector = children.length > 1 ? `<label class="picker">Kind<select id="child-select">${children.map(item =>
-    `<option value="${safe(item.id)}" ${item.id===childId?'selected':''}>${safe(item.name)}</option>`).join('')}</select></label>` : '';
-  const cards = active.budgets.map(item => `<button class="budget-card" data-budget="${safe(item.id)}" aria-pressed="${item.id===budgetId}">
-    <span>${safe(item.name)}</span><strong>${euros(balance(item))}</strong><small>Verfügbar</small></button>`).join('');
-  $('dashboard').innerHTML = `<section class="overview"><div class="row overview-heading"><div><p class="eyebrow">${safe(active.name)}${parent?'':' · Lesezugriff'}</p><h1>Budgets</h1></div>${selector}</div>
-    <div class="cards">${cards}</div>${parent?'<button data-action="new-budget">+ Budget</button>':''}</section>`
+  const selector = children.length < 2 ? '' : children.length < 4
+    ? `<div class="child-switch" role="group" aria-label="Kind">${children.map(item =>
+      `<button data-child="${safe(item.id)}" aria-pressed="${item.id===childId}">${safe(item.name)}</button>`).join('')}</div>`
+    : `<label class="picker">Kind<select id="child-select">${children.map(item =>
+      `<option value="${safe(item.id)}" ${item.id===childId?'selected':''}>${safe(item.name)}</option>`).join('')}</select></label>`;
+  const total = active.budgets.reduce((sum, item) => sum + balance(item), 0);
+  const cards = active.budgets.map(budgetCard).join('');
+  $('dashboard').innerHTML = `<section class="overview"><h1>Budgets</h1>${selector}
+    <p class="total"><span>${parent?safe(active.name)+' hat noch':'Du hast noch'}</span><strong>${euros(total)}</strong></p>
+    <div class="cards">${cards}</div>
+    ${parent?`<div class="ux-actionbar">${selected?'<button data-action="new-entry" class="primary">+ Buchung</button>':''}<button data-action="new-budget">+ Budget</button></div>`:'<p class="muted">Lesezugriff</p>'}</section>`
     + (selected ? ledger(selected,parent) : '<div class="panel"><p>Es gibt noch keine Budgets.</p></div>');
+}
+
+function budgetCard(item) {
+  const left = balance(item);
+  // Restbeträge aus Vormonaten können über dem Monatsbudget liegen, dann wäre „von“ falsch.
+  const within = item.monthly > 0 && left >= 0 && left <= item.monthly;
+  const share = item.monthly > 0 ? Math.max(0, Math.min(100, left / item.monthly * 100)) : 0;
+  const hint = !item.monthly ? 'verfügbar' : within ? 'von ' + euros(item.monthly) : 'monatlich ' + euros(item.monthly);
+  return `<button class="budget-card" data-budget="${safe(item.id)}" aria-pressed="${item.id===budgetId}">
+    <span>${safe(item.name)}</span><strong>${euros(left)}</strong><i class="meter" aria-hidden="true"><i style="width:${share}%"></i></i><small>${hint}</small></button>`;
 }
 
 function ledger(item, parent) {
@@ -260,10 +275,10 @@ function ledger(item, parent) {
   const next = item.nextMonthly == null || item.nextMonthly === item.monthly ? '' : ' · ab ' + dateLabel(nextMonth()) + ' ' + euros(item.nextMonthly);
   return `<section class="panel ledger"><div class="row ledger-heading"><div><h2>${safe(item.name)}</h2>
     <p class="muted">Monatsbudget ${euros(item.monthly)} · zum 01.${next}</p></div>
-    ${parent?'<div class="actions"><button data-action="edit-budget" aria-label="Monatsbudget anpassen">Monatsbudget anpassen</button><button data-action="new-entry" class="primary">+ Buchung</button></div>':''}</div>
+    ${parent?'<button data-action="edit-budget">Monatsbudget anpassen</button>':''}</div>
     <h3>Buchungen</h3>${entries.length ? `<ul class="entries">${entries.map(entry => `<li>
-      <div><strong>${entry.monthly?'Monatlicher Zufluss':entry.cents>0?'Einnahme':'Ausgabe'}</strong>
-      <span class="muted">${dateLabel(entry.day)}</span>${entry.note && !entry.monthly?`<p>${safe(entry.note)}</p>`:''}</div>
+      <div><strong>${entry.monthly?'Monatlicher Zufluss':safe(entry.note) || (entry.cents>0?'Einnahme':'Ausgabe')}</strong>
+      <span class="muted">${dateLabel(entry.day)}${entry.note && !entry.monthly?(entry.cents>0?' · Einnahme':' · Ausgabe'):''}</span></div>
       <strong class="entry-amount ${entry.cents>0?'income':''}">${entry.cents>0?'+':''}${euros(entry.cents)}</strong>
       ${parent&&!entry.monthly?`<button data-entry="${safe(entry.id)}" class="quiet" aria-label="Buchung bearbeiten">⋯</button>`:''}
     </li>`).join('')}</ul>` : '<p class="muted">Noch keine Buchungen.</p>'}</section>`;
@@ -510,6 +525,7 @@ $('dashboard').onchange = event => {
 $('dashboard').onclick = event => {
   const button = event.target.closest('button');
   if (!button) return;
+  if (button.dataset.child) { childId = button.dataset.child; budgetId = null; render(); return; }
   const {budget: selected, action, entry} = button.dataset;
   if (selected) { budgetId = selected; render(); }
   if (action === 'new-budget') openEditor('budget');
@@ -569,7 +585,7 @@ if (session && Date.now() - session.lastActive > 30 * 86400_000) clearSession();
 render();
 sync();
 
-const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.1.1',url:config.supabaseUrl,key:config.publishableKey,
+const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.2.0',url:config.supabaseUrl,key:config.publishableKey,
  profile:'#profile',brand:'a.brand',menu:'#app-menu',toggle:'#menu-toggle',sync:'#sync',install:'#install',update:'#update-open',settings:'#settings',account:()=>!demoRole?session?.user:null,
  token:async()=>{await ensureSession();return session.access_token;},home:()=>{navigate(false);window.scrollTo(0,0);},state:()=>({busy,ready:Boolean(lastSync),error:lastSyncError,time:lastSync}),defaults:()=>preferences,
  applyScheme:scheme=>{preferences.scheme=scheme;document.documentElement.dataset.scheme=scheme;},offline:'Anmeldung und echte Budgetdaten benötigen Internet. Demodaten bleiben getrennt im lokalen Browser.'});
