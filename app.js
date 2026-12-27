@@ -100,9 +100,10 @@ function keepSession(data) {
 async function request(path, body, token, method = 'POST') {
   const headers = {apikey:config.publishableKey, 'Content-Type':'application/json'};
   if (token) headers.Authorization = 'Bearer ' + token;
-  const response = await fetch(config.supabaseUrl.replace(/\/$/, '') + path, {
+  let response;
+  try { response = await fetch(config.supabaseUrl.replace(/\/$/, '') + path, {
     method, headers, body:method === 'GET' ? undefined : JSON.stringify(body), cache:'no-store'
-  });
+  }); } catch { throw new Error(navigator.onLine ? 'Keine Verbindung zum Server. Bitte später erneut versuchen.' : 'Keine Internetverbindung.'); }
   const result = await response.json().catch(() => null);
   if (!response.ok) {
     const error = new Error(result?.code === '23505' ? 'Ein Budget mit diesem Namen gibt es bereits.' :
@@ -240,7 +241,7 @@ function render() {
   if (!child()) childId = children[0]?.id ?? null;
   const active = child();
   if (!active) {
-    $('dashboard').innerHTML = '<div class="panel"><h1>Budgets</h1><p>Für dieses Konto ist kein Kind freigeschaltet.</p></div>';
+    $('dashboard').innerHTML = '<div class="panel"><h1>Budgets</h1><p>' + (demoRole || lastSync ? 'Für dieses Konto ist kein Kind freigeschaltet.' : lastSyncError ? 'Die Budgets konnten nicht geladen werden. Sie erscheinen, sobald wieder eine Verbindung besteht.' : 'Budgets werden geladen …') + '</p></div>';
     return;
   }
   if (!budget()) budgetId = active.budgets[0]?.id ?? null;
@@ -581,11 +582,13 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {});
 }
 
+window.addEventListener('online', () => { if (!$('editor').open) sync(); });
 if (session && Date.now() - session.lastActive > 30 * 86400_000) clearSession();
 render();
 sync();
 
-const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.2.0',url:config.supabaseUrl,key:config.publishableKey,
+const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.2.1',url:config.supabaseUrl,key:config.publishableKey,
  profile:'#profile',brand:'a.brand',menu:'#app-menu',toggle:'#menu-toggle',sync:'#sync',install:'#install',update:'#update-open',settings:'#settings',account:()=>!demoRole?session?.user:null,
+ level:()=>settings===(preferences.startPage==='settings')?0:1,back:()=>navigate(preferences.startPage==='settings'),
  token:async()=>{await ensureSession();return session.access_token;},home:()=>{navigate(false);window.scrollTo(0,0);},state:()=>({busy,ready:Boolean(lastSync),error:lastSyncError,time:lastSync}),defaults:()=>preferences,
  applyScheme:scheme=>{preferences.scheme=scheme;document.documentElement.dataset.scheme=scheme;},offline:'Anmeldung und echte Budgetdaten benötigen Internet. Demodaten bleiben getrennt im lokalen Browser.'});
