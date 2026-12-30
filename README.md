@@ -32,6 +32,8 @@ index.html
 app.js
 config.js
 styles.css
+figtree.woff2
+figtree-LICENSE.txt
 sw.js
 manifest.webmanifest
 icons/

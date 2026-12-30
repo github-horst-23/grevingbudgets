@@ -587,7 +587,7 @@ if (session && Date.now() - session.lastActive > 30 * 86400_000) clearSession();
 render();
 sync();
 
-const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.2.1',url:config.supabaseUrl,key:config.publishableKey,
+const grevingInterface=window.GrevingUX?.mount({app:'budgets',name:'GrevingBudgets',version:'1.2.2',url:config.supabaseUrl,key:config.publishableKey,
  profile:'#profile',brand:'a.brand',menu:'#app-menu',toggle:'#menu-toggle',sync:'#sync',install:'#install',update:'#update-open',settings:'#settings',account:()=>!demoRole?session?.user:null,
  level:()=>settings===(preferences.startPage==='settings')?0:1,back:()=>navigate(preferences.startPage==='settings'),
  token:async()=>{await ensureSession();return session.access_token;},home:()=>{navigate(false);window.scrollTo(0,0);},state:()=>({busy,ready:Boolean(lastSync),error:lastSyncError,time:lastSync}),defaults:()=>preferences,
