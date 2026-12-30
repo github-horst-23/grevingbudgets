@@ -1,5 +1,5 @@
 :root {
-  font: 16px/1.5 system-ui,sans-serif;
+  font: 16px/1.5 Figtree,system-ui,sans-serif;
   --panel:#fff; --on:#fff;
   --bg:#f2f6ff;--panel2:#e7efff;--line:#cad9f2;--muted:#536883;--text:#142846;--primary:#0053d6;--accent:#cf0067
 }
@@ -96,12 +96,12 @@ dialog footer .primary{margin-left:auto}
 @media(max-width:650px){.app-shell{padding-bottom:96px}.shop-mode .app-shell{padding-bottom:30px}}
 
 /* Shared GrevingApp shell, matched to GrevingEat. */
-:root{font-family:"DM Sans",system-ui,sans-serif;--on-primary:#fff;--on-accent:#fff}
+:root{font-family:Figtree,system-ui,sans-serif;--on-primary:#fff;--on-accent:#fff}
 :root[data-theme=light]{color-scheme:light}
 body{min-height:100dvh;background:radial-gradient(ellipse at 50% -15%,var(--glow) 0,transparent 48%),var(--bg)}
 .app-shell{max-width:1060px;margin:auto;padding-inline:max(30px,env(safe-area-inset-left)) max(30px,env(safe-area-inset-right))}
 .topbar{display:flex;align-items:center;gap:14px;height:76px;border-bottom:1px solid var(--line);background:none;color:var(--text);padding-top:env(safe-area-inset-top)}
-.brand{font:700 22px "Space Grotesk",system-ui,sans-serif;letter-spacing:-1px;margin-right:auto;text-decoration:none;color:inherit;white-space:nowrap}
+.brand{font:700 22px Figtree,system-ui,sans-serif;letter-spacing:-1px;margin-right:auto;text-decoration:none;color:inherit;white-space:nowrap}
 .brand span{color:var(--accent)}
 .header-tools{display:flex;align-items:center;gap:10px;flex:none;margin-left:auto}
 .profile-mark{display:grid;place-items:center;flex:0 0 36px;width:36px;min-height:36px;padding:0;border:0;border-radius:11px;background:var(--control-primary,var(--primary));color:var(--on-primary,#fff);font-size:15px;font-weight:750}
@@ -113,7 +113,7 @@ body{min-height:100dvh;background:radial-gradient(ellipse at 50% -15%,var(--glow
 .syncing svg{animation:sync-spin 1s linear infinite}
 @keyframes sync-spin{to{transform:rotate(360deg)}}
 main{max-width:880px;margin:auto;padding:34px 0 30px}
-h1,h2{font-family:"Space Grotesk",system-ui,sans-serif}
+h1,h2{font-family:Figtree,system-ui,sans-serif}
 h1{font-size:clamp(1.9rem,5vw,3rem);line-height:1.04;letter-spacing:-.04em;margin:.4rem 0 1rem}
 h2{font-size:1.2rem;margin:.35rem 0 .75rem}
 .panel,.overview{border-radius:20px;padding:20px;margin-bottom:16px}
